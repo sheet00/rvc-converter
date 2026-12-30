@@ -1,0 +1,24 @@
+# Secrets / local config
+.env
+.env.*
+.dev.vars
+
+# RVC models (uploaded to Modal Volume)
+models/
+*.pth
+*.index
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Node / Cloudflare Workers / Pages
+node_modules/
+dist/
+.wrangler/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
