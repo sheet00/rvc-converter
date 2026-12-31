@@ -131,7 +131,7 @@ class RVCConverter:
             f0method: str = Form("rmvpe"),
             index_rate: float = Form(0.75),
             volume_envelope: float = Form(1.0),
-            protect: float = Form(0.33),
+            protect: float = Form(0),
             authorization: str | None = Header(default=None),
         ):
             started = time.perf_counter()

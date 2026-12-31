@@ -150,7 +150,7 @@ export default {
     const f0upKey = Math.round(clampNumber(form.get("f0up_key"), 0, -24, 24));
     const indexRate = clampNumber(form.get("index_rate"), 0.75, 0, 1);
     const volumeEnvelope = clampNumber(form.get("volume_envelope"), 1.0, 0, 1);
-    const protect = clampNumber(form.get("protect"), 0.33, 0, 0.5);
+    const protect = clampNumber(form.get("protect"), 0, 0, 0.5);
 
     const f0Raw = form.get("f0method");
     const f0method =

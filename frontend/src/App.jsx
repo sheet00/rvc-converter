@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { convertAudio } from "./api.js";
 import { trimAudio } from "./trimAudio.js";
 
-const initialSettings = { model: "hanazawa_v4", f0up_key: "0", f0method: "rmvpe", index_rate: "0.8", protect: "0.5" };
+const initialSettings = { model: "hanazawa_v4", f0up_key: "0", f0method: "rmvpe", index_rate: "0.8", protect: "0" };
 
 export default function App() {
   const [file, setFile] = useState(null);
