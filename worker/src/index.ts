@@ -1,0 +1,202 @@
+interface WorkerEnv extends Env {
+  MODAL_ENDPOINT_URL: string;
+  MODAL_API_KEY: string;
+  TURNSTILE_SECRET_KEY?: string;
+}
+
+const ALLOWED_F0_METHODS = new Set(["rmvpe", "fcpe", "crepe", "crepe-tiny"]);
+
+function corsHeaders(origin: string): HeadersInit {
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "86400",
+  };
+}
+
+function jsonError(message: string, status: number, origin: string): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...corsHeaders(origin),
+    },
+  });
+}
+
+function clampNumber(
+  raw: FormDataEntryValue | null,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (typeof raw !== "string" || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+async function verifyTurnstile(
+  secret: string,
+  token: string,
+  ip: string | null,
+): Promise<boolean> {
+  const body = new URLSearchParams({ secret, response: token });
+  if (ip) body.set("remoteip", ip);
+  const res = await fetch(
+    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    {
+      method: "POST",
+      body,
+    },
+  );
+  if (!res.ok) return false;
+  const data = (await res.json()) as { success?: boolean };
+  return data.success === true;
+}
+
+export default {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const origin = env.ALLOWED_ORIGIN || "*";
+    const url = new URL(request.url);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    }
+
+    if (url.pathname === "/api/health" && request.method === "GET") {
+      return new Response(JSON.stringify({ ok: true }), {
+        headers: {
+          "Content-Type": "application/json",
+          ...corsHeaders(origin),
+        },
+      });
+    }
+
+    if (url.pathname !== "/api/convert" || request.method !== "POST") {
+      return jsonError("Not Found", 404, origin);
+    }
+
+    if (!env.MODAL_ENDPOINT_URL || !env.MODAL_API_KEY) {
+      return jsonError("Server misconfigured", 500, origin);
+    }
+
+    const maxBytes = Number(env.MAX_FILE_BYTES || "10485760");
+    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+      return jsonError("Server misconfigured", 500, origin);
+    }
+    // Bound the entire multipart body, including requests without Content-Length.
+    const maxBodyBytes = maxBytes + 65536;
+    const length = request.headers.get("Content-Length");
+    if (length && Number(length) > maxBodyBytes) {
+      return jsonError("Request too large", 413, origin);
+    }
+    const reader = request.body?.getReader();
+    if (!reader) return jsonError("Request body is required", 400, origin);
+    const chunks: ArrayBuffer[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBodyBytes) {
+        await reader.cancel();
+        return jsonError("Request too large", 413, origin);
+      }
+      chunks.push(new Uint8Array(value).buffer);
+    }
+    let form: FormData;
+    try {
+      form = await new Response(new Blob(chunks), {
+        headers: { "Content-Type": request.headers.get("Content-Type") || "" },
+      }).formData();
+    } catch {
+      return jsonError("Invalid multipart/form-data request", 400, origin);
+    }
+
+    // Optional Turnstile verification (active when TURNSTILE_SECRET_KEY is configured)
+    if (env.TURNSTILE_SECRET_KEY) {
+      const token = form.get("cf-turnstile-response");
+      if (typeof token !== "string" || !token) {
+        return jsonError("Turnstile verification required", 400, origin);
+      }
+      const ip = request.headers.get("CF-Connecting-IP");
+      const ok = await verifyTurnstile(env.TURNSTILE_SECRET_KEY, token, ip);
+      if (!ok) {
+        return jsonError("Turnstile verification failed", 403, origin);
+      }
+    }
+
+    const file = form.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      return jsonError("Audio file is required", 400, origin);
+    }
+
+    if (file.size > maxBytes) {
+      return jsonError(
+        `File too large (max ${Math.round(maxBytes / (1024 * 1024))}MB)`,
+        413,
+        origin,
+      );
+    }
+
+    const modelRaw = form.get("model");
+    const model =
+      typeof modelRaw === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(modelRaw)
+        ? modelRaw
+        : "hanazawa_v4";
+
+    const f0upKey = Math.round(clampNumber(form.get("f0up_key"), 0, -24, 24));
+    const indexRate = clampNumber(form.get("index_rate"), 0.75, 0, 1);
+    const volumeEnvelope = clampNumber(form.get("volume_envelope"), 1.0, 0, 1);
+    const protect = clampNumber(form.get("protect"), 0.33, 0, 0.5);
+
+    const f0Raw = form.get("f0method");
+    const f0method =
+      typeof f0Raw === "string" && ALLOWED_F0_METHODS.has(f0Raw)
+        ? f0Raw
+        : "rmvpe";
+
+    const forwardForm = new FormData();
+    forwardForm.append("file", file, file.name || "input.wav");
+    forwardForm.append("model", model);
+    forwardForm.append("f0up_key", String(f0upKey));
+    forwardForm.append("f0method", f0method);
+    forwardForm.append("index_rate", String(indexRate));
+    forwardForm.append("volume_envelope", String(volumeEnvelope));
+    forwardForm.append("protect", String(protect));
+
+    try {
+      const upstream = await fetch(env.MODAL_ENDPOINT_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.MODAL_API_KEY}`,
+        },
+        body: forwardForm,
+      });
+
+      if (!upstream.ok) {
+        const detail = (await upstream.text()).slice(0, 300);
+        return jsonError(
+          `Upstream conversion failed (${upstream.status}): ${detail}`,
+          upstream.status >= 500 ? 502 : upstream.status,
+          origin,
+        );
+      }
+
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          "Content-Type": upstream.headers.get("Content-Type") || "audio/wav",
+          "Content-Disposition": 'attachment; filename="converted.wav"',
+          "Cache-Control": "no-store",
+          ...corsHeaders(origin),
+        },
+      });
+    } catch (err) {
+      console.error("Modal relay error", err);
+      return jsonError("Failed to reach inference backend", 502, origin);
+    }
+  },
+};
