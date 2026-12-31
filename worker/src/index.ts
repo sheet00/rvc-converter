@@ -190,7 +190,7 @@ export default {
             origin,
           );
         }
-        const qwenContentType = upstream.headers.get("Content-Type") || "audio/wav";
+        const qwenContentType = upstream.headers.get("Content-Type") || "video/mp4";
         const qwenHeadersOut: Record<string, string> = {
           "Content-Type": qwenContentType,
           "Cache-Control": "no-store",

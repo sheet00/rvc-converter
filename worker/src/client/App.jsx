@@ -16,6 +16,12 @@ const QWEN_PRESETS = {
     filename: "nadeko_ref.wav",
     refText: "お母さんには、お友だちの家でお泊り会があるっていっておく",
   },
+  snake: {
+    label: "snake",
+    url: "/snake_ref.wav",
+    filename: "snake_ref.wav",
+    refText: "まだまだだな。大佐、任務完了だ。こちらスネーク、これより帰還する。",
+  },
 };
 
 function resultFilename(ext = "mp4") {
@@ -137,7 +143,7 @@ export default function App() {
         onLog: (message) => setLogs((prev) => [...prev, message]),
       });
       setFile(generated);
-      setFilename(resultFilename("wav"));
+      setFilename(resultFilename("mp4"));
       setResult(URL.createObjectURL(generated));
       setPreview(URL.createObjectURL(generated));
     } catch (err) {

@@ -81,6 +81,25 @@ qwen_image = (
 )
 
 
+def _wav_bytes_to_mp4(wav_bytes: bytes, tmpdir: str) -> bytes:
+    in_wav = Path(tmpdir) / "tts.wav"
+    out_mp4 = Path(tmpdir) / "tts.mp4"
+    in_wav.write_bytes(wav_bytes)
+    subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30",
+            "-i", str(in_wav),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", "-movflags", "+faststart", str(out_mp4),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return out_mp4.read_bytes()
+
+
 @app.function(
     image=qwen_image,
     gpu=GPU_TYPES,
@@ -109,11 +128,12 @@ def qwen_tts_clone_stream(
                 ref_text=ref_text,
                 language=language,
             )
+            mp4_bytes = _wav_bytes_to_mp4(wav_bytes, tmpdir)
         hf_volume.commit()
-        _log("qwen_tts_complete", elapsed_ms=round((time.perf_counter() - started) * 1000), bytes=len(wav_bytes))
-        return wav_bytes
+        _log("qwen_tts_complete", elapsed_ms=round((time.perf_counter() - started) * 1000), bytes=len(mp4_bytes))
+        return mp4_bytes
 
-    yield from conversion_events(run, mime="audio/wav")
+    yield from conversion_events(run, mime="video/mp4")
 
 
 @app.function(
@@ -140,8 +160,9 @@ def qwen_tts_clone(
             ref_text=ref_text,
             language=language,
         )
+        mp4_bytes = _wav_bytes_to_mp4(wav_bytes, tmpdir)
     hf_volume.commit()
-    return wav_bytes
+    return mp4_bytes
 
 
 @app.cls(
@@ -372,8 +393,8 @@ def web():
         )
         return Response(
             content=wav_bytes,
-            media_type="audio/wav",
-            headers={"Content-Disposition": 'attachment; filename="qwen_tts.wav"'},
+            media_type="video/mp4",
+            headers={"Content-Disposition": 'attachment; filename="qwen_tts.mp4"'},
         )
 
     return api

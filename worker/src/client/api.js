@@ -61,8 +61,8 @@ export async function cloneSpeechWithQwen({ text, refAudio, refText = "", langua
     const data = await response.json().catch(() => ({}));
     throw new Error(data.error || `Qwen3-TTS の生成に失敗しました（${response.status}）`);
   }
-  const blob = await readSseOrBlob(response, onLog, "audio/wav");
-  return new File([blob], "qwen_tts.wav", { type: "audio/wav" });
+  const blob = await readSseOrBlob(response, onLog, "video/mp4");
+  return new File([blob], "qwen_tts.mp4", { type: "video/mp4" });
 }
 
 export async function convertAudio(file, settings, { onLog } = {}) {
