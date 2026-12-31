@@ -2,9 +2,26 @@ interface WorkerEnv extends Env {
   MODAL_ENDPOINT_URL: string;
   MODAL_API_KEY: string;
   TURNSTILE_SECRET_KEY?: string;
+  ASSETS?: Fetcher;
 }
 
 const ALLOWED_F0_METHODS = new Set(["rmvpe", "fcpe", "crepe", "crepe-tiny"]);
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 5;
+const rateLimitMap = new Map<string, number[]>();
+
+function isRateLimited(ip: string, now = Date.now()): boolean {
+  const cutoff = now - RATE_LIMIT_WINDOW_MS;
+  const recent = (rateLimitMap.get(ip) || []).filter((t) => t > cutoff);
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateLimitMap.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  rateLimitMap.set(ip, recent);
+  return false;
+}
 
 function corsHeaders(origin: string): HeadersInit {
   return {
@@ -75,7 +92,34 @@ export default {
     }
 
     if (url.pathname !== "/api/convert" || request.method !== "POST") {
+      if (!url.pathname.startsWith("/api/") && env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
       return jsonError("Not Found", 404, origin);
+    }
+
+    console.log(`[api/convert] POST from ${request.headers.get("Origin") || "no-origin"}`);
+
+    if (origin !== "*") {
+      const requestOrigin = request.headers.get("Origin");
+      if (!requestOrigin || (requestOrigin !== origin && requestOrigin !== url.origin)) {
+        return jsonError("Forbidden", 403, origin);
+      }
+    }
+
+    const clientIp = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (isRateLimited(clientIp)) {
+      return new Response(
+        JSON.stringify({ error: "リクエストが多すぎます。少し待ってから再度お試しください。" }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "60",
+            ...corsHeaders(origin),
+          },
+        },
+      );
     }
 
     if (!env.MODAL_ENDPOINT_URL || !env.MODAL_API_KEY) {

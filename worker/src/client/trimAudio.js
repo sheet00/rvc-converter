@@ -1,7 +1,7 @@
 import { NonRealTimeVAD } from "@ricky0123/vad-web";
 import modelURL from "@ricky0123/vad-web/dist/silero_vad_legacy.onnx?url";
-import wasmURL from "../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url";
-import wasmModuleURL from "../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs?url";
+import wasmURL from "../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm?url";
+import wasmModuleURL from "../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs?url";
 
 export async function trimAudio(blob) {
   const context = new AudioContext();

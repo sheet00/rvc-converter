@@ -17,6 +17,7 @@ __pycache__/
 node_modules/
 dist/
 .wrangler/
+.cloudflare/
 
 # OS / Editor
 .DS_Store

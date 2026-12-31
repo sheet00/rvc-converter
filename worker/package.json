@@ -4,16 +4,24 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cf dev",
-    "deploy": "cf deploy",
+    "dev": "vite",
+    "deploy": "npm run build && wrangler deploy",
     "types": "cf workers types",
     "typecheck": "tsc --noEmit",
-    "build": "cf build",
+    "build": "vite build",
     "cf-typegen": "cf workers types"
   },
+  "dependencies": {
+    "@ricky0123/vad-web": "^0.0.31",
+    "onnxruntime-web": "^1.31.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
     "cf": "^1.4.0",
     "typescript": "^5.8.0",
+    "vite": "^8.4.6",
     "wrangler": "latest"
   }
 }

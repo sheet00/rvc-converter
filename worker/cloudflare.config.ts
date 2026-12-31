@@ -13,12 +13,16 @@ export default defineConfig({
 			"nodejs_compat",
 		],
 		entrypoint: "src/index.ts",
+		workersDev: false,
+		previewUrls: false,
 		observability: {
 			enabled: true,
 		},
 		env: {
-			ALLOWED_ORIGIN: bindings.text("*"),
+			ALLOWED_ORIGIN: bindings.text("https://rvc-converter-frontend.sheet00.workers.dev"),
 			MAX_FILE_BYTES: bindings.text("10485760"),
+			MODAL_ENDPOINT_URL: bindings.secret(),
+			MODAL_API_KEY: bindings.secret(),
 		},
 	},
 });
