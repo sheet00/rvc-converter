@@ -10,6 +10,12 @@ body { font-family: inherit; color: inherit; background: #f7f8f6; }
 .record-button:disabled { opacity: .5; }
 .record-area p { color: #89958d; font-size: 12px; margin: 15px 0 0; }
 .record-area audio { margin-top: 20px; }
+.mode-tabs { display: inline-flex; gap: 4px; padding: 3px; border-radius: 9px; background: #eef4f0; }
+.mode-tabs button { border: 0; border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 700; color: #5b7768; background: transparent; }
+.mode-tabs button.is-active { color: #1f5c45; background: #fff; box-shadow: 0 1px 3px #0001; }
+.tts-area { margin-top: 25px; padding: 20px; background: #f8fbf9; border: 1px solid #e5eee8; border-radius: 13px; }
+.tts-speaker { flex: 1; }
+.tts-btn { white-space: nowrap; }
 .threshold-control { max-width: 300px; margin: 24px auto 0; text-align: left; }
 .threshold-control label { display: block; color: #64776c; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
 .info { position: relative; display: inline-block; color: #719384; cursor: help; margin-left: 4px; }

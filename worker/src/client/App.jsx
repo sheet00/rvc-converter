@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { convertAudio } from "./api.js";
+import { convertAudio, synthesizeSpeech } from "./api.js";
 import { trimAudio } from "./trimAudio.js";
 
 const initialSettings = { model: "hanazawa_v4", f0up_key: "0", f0method: "rmvpe", index_rate: "0.8", protect: "0.5" };
@@ -18,6 +18,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [logs, setLogs] = useState([]);
+  const [inputMode, setInputMode] = useState("record");
+  const [ttsText, setTtsText] = useState("");
+  const [ttsSpeaker, setTtsSpeaker] = useState("1878365376");
+  const [ttsBusy, setTtsBusy] = useState(false);
   const [recording, setRecording] = useState(false);
   const [starting, setStarting] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -93,6 +97,21 @@ export default function App() {
     }
   }
 
+  async function generateTts() {
+    const text = ttsText.trim();
+    if (!text) return;
+    setTtsBusy(true); setError(""); setTrimNotice(""); setTrimmed(null); setOriginal(null);
+    try {
+      const generated = await synthesizeSpeech(text, Number(ttsSpeaker));
+      setFile(generated);
+      setPreview(URL.createObjectURL(generated));
+    } catch (err) {
+      setError(err.message || "音声の生成に失敗しました。");
+    } finally {
+      setTtsBusy(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (!file) return;
@@ -114,7 +133,7 @@ export default function App() {
       <header className="topbar"><div className="container page-width d-flex align-items-center justify-content-between"><a className="brand" href="/"><span className="brand-icon">✳</span> RVC <span>CONVERTER</span></a></div></header>
       <main className="container page-width">
         <form onSubmit={submit} className="converter-form">
-          <section className="panel upload-panel"><div className="section-heading"><div><div className="step">STEP 01</div><h2>音声を録音</h2></div></div><div className="record-area"><button type="button" className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? () => recorderRef.current?.stop() : startRecording} disabled={busy || starting || processing}>{recording ? "■　録音を停止" : starting ? "マイクを準備中…" : processing ? "音声を処理中…" : "●　録音を開始"}</button><p aria-live="polite">{recording ? "録音中（最大30秒）" : "録音後、先頭の無音を検出できた場合に取り除きます（最大30秒）"}</p>{trimNotice && <p role="status">{trimNotice}</p>}{trimmed && <div className="mt-3"><button type="button" className="btn btn-sm download-btn" onClick={() => { const next = file === original ? trimmed : original; setFile(next); setPreview(URL.createObjectURL(next)); }}>{file === original ? "トリム後を使う" : "元の録音を使う"}</button></div>}{preview && <audio className="w-100" controls src={preview} />}</div></section>
+          <section className="panel upload-panel"><div className="section-heading"><div><div className="step">STEP 01</div><h2>{inputMode === "record" ? "音声を録音" : "テキストから生成"}</h2></div><div className="mode-tabs" role="tablist"><button type="button" role="tab" aria-selected={inputMode === "record"} className={inputMode === "record" ? "is-active" : ""} onClick={() => setInputMode("record")}>録音</button><button type="button" role="tab" aria-selected={inputMode === "tts"} className={inputMode === "tts" ? "is-active" : ""} onClick={() => setInputMode("tts")}>テキスト</button></div></div>{inputMode === "record" ? <div className="record-area"><button type="button" className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? () => recorderRef.current?.stop() : startRecording} disabled={busy || starting || processing || ttsBusy}>{recording ? "■　録音を停止" : starting ? "マイクを準備中…" : processing ? "音声を処理中…" : "●　録音を開始"}</button><p aria-live="polite">{recording ? "録音中（最大30秒）" : "録音後、先頭の無音を検出できた場合に取り除きます（最大30秒）"}</p>{trimNotice && <p role="status">{trimNotice}</p>}{trimmed && <div className="mt-3"><button type="button" className="btn btn-sm download-btn" onClick={() => { const next = file === original ? trimmed : original; setFile(next); setPreview(URL.createObjectURL(next)); }}>{file === original ? "トリム後を使う" : "元の録音を使う"}</button></div>}{preview && <audio className="w-100" controls src={preview} />}</div> : <div className="tts-area"><textarea className="form-control custom-input" rows={3} maxLength={500} placeholder="読み上げさせたいテキストを入力（最大500文字）" value={ttsText} onChange={(e) => setTtsText(e.target.value)} disabled={busy || ttsBusy} /><div className="d-flex gap-2 align-items-center mt-3"><select className="form-select custom-input tts-speaker" aria-label="話者" value={ttsSpeaker} onChange={(e) => setTtsSpeaker(e.target.value)} disabled={busy || ttsBusy}><optgroup label="コハク"><option value="1878365376">コハク（ノーマル）</option><option value="1878365377">コハク（あまあま）</option><option value="1878365378">コハク（せつなめ）</option><option value="1878365379">コハク（ねむたい）</option></optgroup><optgroup label="まお"><option value="888753760">まお（ノーマル）</option><option value="888753761">まお（ふつー）</option><option value="888753762">まお（あまあま）</option><option value="888753763">まお（おちつき）</option><option value="888753764">まお（からかい）</option><option value="888753765">まお（せつなめ）</option></optgroup></select><button type="button" className="record-button tts-btn" onClick={generateTts} disabled={!ttsText.trim() || busy || ttsBusy || recording}>{ttsBusy ? "生成中…" : "音声を生成"}</button></div>{preview && <audio className="w-100 mt-3" controls src={preview} />}</div>}</section>
           <section className="panel settings-panel"><div className="section-heading"><div><div className="step">STEP 02</div><h2>変換の設定</h2></div><span className="heading-icon">⚙</span></div><label className="field-label" htmlFor="model">モデル名</label><select id="model" className="form-select custom-input" name="model" value={settings.model} onChange={change}><option value="hanazawa_v4">hanazawa_v4</option></select><div className="range-heading"><label className="field-label" htmlFor="pitch">ピッチ調整</label><span className="value-pill">{Number(settings.f0up_key) > 0 ? "+" : ""}{settings.f0up_key}</span></div><input id="pitch" className="form-range" type="range" name="f0up_key" min="-24" max="24" value={settings.f0up_key} onChange={change} /><div className="range-labels"><span>低く</span><span>標準</span><span>高く</span></div><p className="field-help">男性から女性の声への変換は +12 が目安です。</p><div className="advanced"><div className="range-heading mt-3"><label htmlFor="index" className="field-label">インデックス比率 <span className="info" tabIndex="0" aria-label="モデルの特徴をどの程度反映するかを調整します。値を上げるとモデルの声に近づきます。">ⓘ<span className="tooltip-text" role="tooltip">モデルの特徴をどの程度反映するかを調整します。値を上げるとモデルの声に近づきます。</span></span></label><span className="value-pill">{settings.index_rate}</span></div><input id="index" className="form-range" type="range" name="index_rate" min="0" max="1" step="0.01" value={settings.index_rate} onChange={change} /><div className="range-heading mt-3"><label htmlFor="protect" className="field-label">子音の保護 <span className="info" tabIndex="0" aria-label="サ行や息づかいなどを元の録音に近づけます。値を小さくすると、これらの音をより元の声に近づけます。">ⓘ<span className="tooltip-text" role="tooltip">サ行や息づかいなどを元の録音に近づけます。値を小さくすると、これらの音をより元の声に近づけます。</span></span></label><span className="value-pill">{settings.protect}</span></div><input id="protect" className="form-range" type="range" name="protect" min="0" max="0.5" step="0.01" value={settings.protect} onChange={change} /></div>{error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}<button className="btn convert-btn w-100" type="submit" disabled={!file || busy || recording || starting || processing}>{busy ? "変換中..." : "✦　音声を変換する　→"}</button></section>
           <section className="panel result-panel"><div className="section-heading"><div><h2>変換結果</h2></div><span className="heading-icon">♪</span></div>{result ? <><audio className="w-100 mt-3" controls autoPlay src={result} /><a className="btn download-btn mt-3" href={result} download={filename}>↓　音声をダウンロード</a></> : <div className="empty-result"><span>♫</span><p>変換した音声がここに表示されます</p></div>}{logs.length > 0 && <div className="log-box mt-3" role="log" aria-live="polite"><div className="log-title">処理ログ</div><pre ref={logBoxRef}>{logs.join("\n")}</pre></div>}</section>
         </form>

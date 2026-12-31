@@ -5,6 +5,24 @@ function base64ToBlob(base64, mime) {
   return new Blob([bytes], { type: mime });
 }
 
+export async function synthesizeSpeech(text, speaker = 0) {
+  const form = new FormData();
+  form.append("text", text);
+  form.append("speaker", String(speaker));
+  const response = await fetch(`${import.meta.env.VITE_API_URL || ""}/api/tts`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `音声の生成に失敗しました（${response.status}）`);
+  }
+  const blob = await response.blob();
+  const mime = response.headers.get("Content-Type") || "audio/mpeg";
+  const ext = mime.includes("wav") ? "wav" : "mp3";
+  return new File([blob], `tts.${ext}`, { type: mime });
+}
+
 export async function convertAudio(file, settings, { onLog } = {}) {
   const form = new FormData();
   form.append("file", file);
