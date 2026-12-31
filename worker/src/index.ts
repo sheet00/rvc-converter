@@ -93,7 +93,9 @@ export default {
     }
 
     if (
-      (url.pathname !== "/api/convert" && url.pathname !== "/api/tts") ||
+      (url.pathname !== "/api/convert" &&
+        url.pathname !== "/api/tts" &&
+        url.pathname !== "/api/qwen-tts") ||
       request.method !== "POST"
     ) {
       if (!url.pathname.startsWith("/api/") && env.ASSETS) {
@@ -148,7 +150,7 @@ export default {
       forwardForm.append("text", text);
       forwardForm.append("speaker", String(speaker));
 
-      const ttsUrl = env.MODAL_ENDPOINT_URL.replace(/\/convert\/?$/, "/tts");
+      const ttsUrl = new URL("/tts", env.MODAL_ENDPOINT_URL).toString();
       console.log(`[api/tts] -> ${ttsUrl} (origin=${requestOrigin})`);
       try {
         const upstream = await fetch(ttsUrl, {
@@ -176,6 +178,84 @@ export default {
       } catch (err) {
         console.error("Modal TTS relay error", err);
         return jsonError("Failed to reach TTS backend", 502, origin);
+      }
+    }
+
+    if (url.pathname === "/api/qwen-tts") {
+      const maxBytes = Number(env.MAX_FILE_BYTES || "10485760");
+      let form: FormData;
+      try {
+        form = await request.formData();
+      } catch {
+        return jsonError("Invalid multipart/form-data request", 400, origin);
+      }
+      const textRaw = form.get("text");
+      const text = typeof textRaw === "string" ? textRaw.trim() : "";
+      if (!text) return jsonError("テキストを入力してください。", 400, origin);
+      if (text.length > 500) return jsonError("テキストは500文字以内にしてください。", 400, origin);
+
+      const refAudio = form.get("ref_audio");
+      if (!(refAudio instanceof File) || refAudio.size === 0) {
+        return jsonError("見本音声（ref_audio）は必須です。", 400, origin);
+      }
+      if (refAudio.size > maxBytes) {
+        return jsonError(
+          `File too large (max ${Math.round(maxBytes / (1024 * 1024))}MB)`,
+          413,
+          origin,
+        );
+      }
+
+      const refTextRaw = form.get("ref_text");
+      const refText = typeof refTextRaw === "string" ? refTextRaw.trim() : "";
+      const langRaw = form.get("language");
+      const language = typeof langRaw === "string" && langRaw.trim() ? langRaw.trim() : "Japanese";
+
+      const forwardForm = new FormData();
+      forwardForm.append("text", text);
+      forwardForm.append("ref_audio", refAudio, refAudio.name || "ref.wav");
+      forwardForm.append("ref_text", refText);
+      forwardForm.append("language", language);
+
+      const qwenUrl = new URL("/qwen-tts", env.MODAL_ENDPOINT_URL).toString();
+      const qwenAccept = request.headers.get("Accept") || "";
+      const qwenWantsStream = qwenAccept.toLowerCase().includes("text/event-stream");
+      console.log(`[api/qwen-tts] -> ${qwenUrl} (origin=${requestOrigin})`);
+      try {
+        const qwenHeaders: Record<string, string> = {
+          Authorization: `Bearer ${env.MODAL_API_KEY}`,
+        };
+        if (qwenWantsStream) qwenHeaders["Accept"] = "text/event-stream";
+        const upstream = await fetch(qwenUrl, {
+          method: "POST",
+          headers: qwenHeaders,
+          body: forwardForm,
+        });
+        console.log(`[api/qwen-tts] <- ${upstream.status} (${Date.now() - requestStarted}ms)`);
+        if (!upstream.ok) {
+          const detail = (await upstream.text()).slice(0, 300);
+          return jsonError(
+            `Qwen TTS failed (${upstream.status}): ${detail}`,
+            upstream.status >= 500 ? 502 : upstream.status,
+            origin,
+          );
+        }
+        const qwenContentType = upstream.headers.get("Content-Type") || "audio/wav";
+        const qwenHeadersOut: Record<string, string> = {
+          "Content-Type": qwenContentType,
+          "Cache-Control": "no-store",
+          ...(corsHeaders(origin) as Record<string, string>),
+        };
+        if (qwenContentType.toLowerCase().includes("text/event-stream")) {
+          qwenHeadersOut["X-Accel-Buffering"] = "no";
+        }
+        return new Response(upstream.body, {
+          status: 200,
+          headers: qwenHeadersOut,
+        });
+      } catch (err) {
+        console.error("Modal Qwen TTS relay error", err);
+        return jsonError("Failed to reach Qwen TTS backend", 502, origin);
       }
     }
 

@@ -62,7 +62,7 @@ def format_log_line(message: str) -> str:
     return f"{event} ({details})" if details else str(event)
 
 
-def conversion_events(convert):
+def conversion_events(convert, mime: str = "video/mp4"):
     events = queue.Queue()
     started = time.perf_counter()
 
@@ -85,7 +85,7 @@ def conversion_events(convert):
             events.put(
                 {
                     "type": "result",
-                    "mime": "video/mp4",
+                    "mime": mime,
                     "data": base64.b64encode(data).decode("ascii"),
                 }
             )

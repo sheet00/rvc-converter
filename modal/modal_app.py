@@ -104,6 +104,41 @@ qwen_image = (
     max_containers=1,
     timeout=300,
     volumes={"/root/.cache/huggingface": hf_volume},
+    is_generator=True,
+)
+def qwen_tts_clone_stream(
+    text: str,
+    ref_audio_bytes: bytes,
+    ref_suffix: str = ".wav",
+    ref_text: str = "",
+    language: str = "Japanese",
+):
+    def run():
+        _log("qwen_tts_start", chars=len(text), has_ref_text=bool(ref_text.strip()), language=language)
+        started = time.perf_counter()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ref_path = Path(tmpdir) / f"ref{ref_suffix}"
+            ref_path.write_bytes(ref_audio_bytes)
+            wav_bytes = clone_speech(
+                text=text,
+                ref_audio_path=ref_path,
+                ref_text=ref_text,
+                language=language,
+            )
+        hf_volume.commit()
+        _log("qwen_tts_complete", elapsed_ms=round((time.perf_counter() - started) * 1000), bytes=len(wav_bytes))
+        return wav_bytes
+
+    yield from conversion_events(run, mime="audio/wav")
+
+
+@app.function(
+    image=qwen_image,
+    gpu=GPU_TYPES,
+    scaledown_window=60,
+    max_containers=1,
+    timeout=300,
+    volumes={"/root/.cache/huggingface": hf_volume},
 )
 def qwen_tts_clone(
     text: str,
@@ -346,6 +381,7 @@ def web():
         ref_text: str = Form(""),
         language: str = Form("Japanese"),
         authorization: str | None = Header(default=None),
+        accept: str | None = Header(default=None),
     ):
         _authorize(authorization)
         text = text.strip()
@@ -360,6 +396,19 @@ def web():
         ref_bytes = await ref_audio.read()
         if not ref_bytes:
             raise HTTPException(status_code=400, detail="ref_audio is required")
+
+        if accept and "text/event-stream" in accept.lower():
+            return StreamingResponse(
+                qwen_tts_clone_stream.remote_gen(
+                    text=text,
+                    ref_audio_bytes=ref_bytes,
+                    ref_suffix=suffix,
+                    ref_text=ref_text,
+                    language=language,
+                ),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+            )
 
         wav_bytes = await qwen_tts_clone.remote.aio(
             text=text,
