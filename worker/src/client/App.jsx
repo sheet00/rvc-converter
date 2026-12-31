@@ -22,6 +22,12 @@ const QWEN_PRESETS = {
     filename: "snake_ref.wav",
     refText: "まだまだだな。大佐、任務完了だ。こちらスネーク、これより帰還する。",
   },
+  yukino: {
+    label: "yukino",
+    url: "/yukino_ref.wav",
+    filename: "yukino_ref.wav",
+    refText: "そうね、あなたのそのくさった魚のような目を見れば、まともな生活をしていないことぐらい察せられるわ",
+  },
 };
 
 function resultFilename(ext = "mp4") {
