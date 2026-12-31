@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from "react";
+import { convertAudio } from "./api.js";
+import { trimAudio } from "./trimAudio.js";
+
+const initialSettings = { model: "hanazawa_v4", f0up_key: "0", f0method: "rmvpe", index_rate: "1", protect: "0.33" };
+
+export default function App() {
+  const [file, setFile] = useState(null);
+  const [settings, setSettings] = useState(initialSettings);
+  const [result, setResult] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [original, setOriginal] = useState(null);
+  const [trimmed, setTrimmed] = useState(null);
+  const [trimNotice, setTrimNotice] = useState("");
+  const [preview, setPreview] = useState("");
+  const recorderRef = useRef(null);
+  const streamRef = useRef(null);
+  const timerRef = useRef(null);
+  const requestRef = useRef(0);
+  useEffect(() => () => { if (result) URL.revokeObjectURL(result); }, [result]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => () => { requestRef.current++; clearTimeout(timerRef.current); streamRef.current?.getTracks().forEach((track) => track.stop()); }, []);
+  const change = (event) => setSettings({ ...settings, [event.target.name]: event.target.value });
+
+  async function startRecording() {
+    setError("");
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { setError("このブラウザでは録音を利用できません。HTTPS または localhost で開いてください。"); return; }
+    setStarting(true);
+    const requestId = ++requestRef.current;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (requestId !== requestRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      streamRef.current = stream;
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      const chunks = [];
+      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = async () => {
+        clearTimeout(timerRef.current);
+        stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        setRecording(false);
+        setProcessing(true);
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        if (!blob.size) { setProcessing(false); setError("録音できませんでした。もう一度お試しください。"); return; }
+        const extension = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
+        const recorded = new File([blob], `recording.${extension}`, { type: blob.type });
+        setOriginal(recorded);
+        setFile(recorded);
+        setPreview(URL.createObjectURL(recorded));
+        try {
+          const output = await trimAudio(blob);
+          if (output.status === "trimmed") {
+            setTrimmed(output.file);
+            setFile(output.file);
+            setPreview(URL.createObjectURL(output.file));
+            setTrimNotice("先頭の無音を取り除きました。");
+          } else if (output.status === "no-speech") {
+            setTrimNotice("声を検出できなかったため、元の録音を使用します。");
+          } else {
+            setTrimNotice("声の直前に余白を残すため、元の録音を使用します。");
+          }
+        } catch {
+          setTrimNotice("音声を解析できなかったため、元の録音を使用します。");
+        }
+        setProcessing(false);
+      };
+      recorder.start();
+      setFile(null); setOriginal(null); setTrimmed(null); setTrimNotice(""); setPreview(""); setResult(""); setRecording(true); setStarting(false);
+      timerRef.current = setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 30000);
+    } catch {
+      if (requestId !== requestRef.current) return;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null; setStarting(false);
+      setError("マイクを使用できません。ブラウザのマイク許可を確認してください。");
+    }
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { setError("ファイルは 10 MB 以下にしてください。"); return; }
+    setBusy(true); setError(""); setResult("");
+    try { setResult(URL.createObjectURL(await convertAudio(file, settings))); }
+    catch (err) { setError(err.message || "通信に失敗しました。"); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar"><div className="container page-width d-flex align-items-center justify-content-between"><a className="brand" href="/"><span className="brand-icon">✳</span> RVC <span>CONVERTER</span></a></div></header>
+      <main className="container page-width">
+        <form onSubmit={submit} className="row g-4 align-items-start converter-form">
+          <div className="col-lg-7"><section className="panel upload-panel"><div className="section-heading"><div><div className="step">STEP 01</div><h2>音声を録音</h2></div></div><div className="record-area"><button type="button" className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? () => recorderRef.current?.stop() : startRecording} disabled={busy || starting || processing}>{recording ? "■　録音を停止" : starting ? "マイクを準備中…" : processing ? "音声を処理中…" : "●　録音を開始"}</button><p aria-live="polite">{recording ? "録音中（最大30秒）" : "録音後、先頭の無音を検出できた場合に取り除きます（最大30秒）"}</p>{trimNotice && <p role="status">{trimNotice}</p>}{trimmed && <div className="mt-3"><button type="button" className="btn btn-sm download-btn" onClick={() => { const next = file === original ? trimmed : original; setFile(next); setPreview(URL.createObjectURL(next)); }}>{file === original ? "トリム後を使う" : "元の録音を使う"}</button></div>}{preview && <audio className="w-100" controls src={preview} />}</div></section>
+          <section className="panel result-panel"><div className="section-heading"><div><div className="step">YOUR OUTPUT</div><h2>変換結果</h2></div><span className="heading-icon">♪</span></div>{result ? <><audio className="w-100 mt-3" controls src={result} /><a className="btn download-btn mt-3" href={result} download="converted.wav">↓　音声をダウンロード</a></> : <div className="empty-result"><span>♫</span><p>変換した音声がここに表示されます</p></div>}</section></div>
+          <div className="col-lg-5"><section className="panel settings-panel"><div className="section-heading"><div><div className="step">STEP 02</div><h2>変換の設定</h2></div><span className="heading-icon">⚙</span></div><label className="field-label" htmlFor="model">モデル名</label><select id="model" className="form-select custom-input" name="model" value={settings.model} onChange={change}><option value="hanazawa_v4">hanazawa_v4</option></select><div className="range-heading"><label className="field-label" htmlFor="pitch">ピッチ調整</label><span className="value-pill">{Number(settings.f0up_key) > 0 ? "+" : ""}{settings.f0up_key}</span></div><input id="pitch" className="form-range" type="range" name="f0up_key" min="-24" max="24" value={settings.f0up_key} onChange={change} /><div className="range-labels"><span>低く</span><span>標準</span><span>高く</span></div><p className="field-help">男性から女性の声への変換は +12 が目安です。</p><div className="advanced"><div className="range-heading mt-3"><label htmlFor="index" className="field-label">インデックス比率 <span className="info" tabIndex="0" aria-label="モデルの特徴をどの程度反映するかを調整します。値を上げるとモデルの声に近づきます。">ⓘ<span className="tooltip-text" role="tooltip">モデルの特徴をどの程度反映するかを調整します。値を上げるとモデルの声に近づきます。</span></span></label><span className="value-pill">{settings.index_rate}</span></div><input id="index" className="form-range" type="range" name="index_rate" min="0" max="1" step="0.01" value={settings.index_rate} onChange={change} /><div className="range-heading mt-3"><label htmlFor="protect" className="field-label">子音の保護 <span className="info" tabIndex="0" aria-label="サ行や息づかいなどを元の録音に近づけます。値を小さくすると、これらの音をより元の声に近づけます。">ⓘ<span className="tooltip-text" role="tooltip">サ行や息づかいなどを元の録音に近づけます。値を小さくすると、これらの音をより元の声に近づけます。</span></span></label><span className="value-pill">{settings.protect}</span></div><input id="protect" className="form-range" type="range" name="protect" min="0" max="0.5" step="0.01" value={settings.protect} onChange={change} /></div>{error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}<button className="btn convert-btn w-100" type="submit" disabled={!file || busy || recording || starting || processing}>{busy ? "変換中..." : "✦　音声を変換する　→"}</button></section></div>
+        </form>
+      </main>
+    </div>
+  );
+}
