@@ -7,19 +7,19 @@ import { bindings, defineConfig } from "cf/config";
 
 export default defineConfig({
 	worker: {
-		name: "rvc-converter-api",
+		name: "rvc-converter",
 		compatibilityDate: "2026-12-01",
 		compatibilityFlags: [
 			"nodejs_compat",
 		],
 		entrypoint: "src/index.ts",
-		workersDev: false,
+		workersDev: true,
 		previewUrls: false,
 		observability: {
 			enabled: true,
 		},
 		env: {
-			ALLOWED_ORIGIN: bindings.text("https://rvc-converter-frontend.sheet00.workers.dev"),
+			ALLOWED_ORIGIN: bindings.text("https://rvc-converter.sheet00.workers.dev"),
 			MAX_FILE_BYTES: bindings.text("10485760"),
 			MODAL_ENDPOINT_URL: bindings.secret(),
 			MODAL_API_KEY: bindings.secret(),

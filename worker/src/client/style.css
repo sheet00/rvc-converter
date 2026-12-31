@@ -21,9 +21,14 @@ body { font-family: inherit; color: inherit; background: #f7f8f6; }
 .brand-icon { display: inline-grid; place-items: center; color: white; background: #276f5e; border-radius: 10px; width: 34px; height: 34px; font-size: 23px; margin-right: 9px; }
 .top-note, .eyebrow, .step { font-size: 10px; letter-spacing: .16em; font-weight: 700; color: #72877d; }
 .status-dot, .eyebrow span { display: inline-block; height: 7px; width: 7px; border-radius: 50%; background: #85bba5; margin-right: 7px; }
-.converter-form { margin-top: 48px; }
+.converter-form { margin-top: 48px; display: grid; gap: 24px; }
 .panel { background: white; border: 1px solid #e8ece7; border-radius: 18px; padding: 28px; box-shadow: 0 8px 30px #233f3110; }
-.result-panel { margin-top: 24px; }
+@media (min-width: 992px) {
+  .converter-form { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+  .upload-panel { grid-column: 1; }
+  .settings-panel { grid-column: 2; grid-row: 1 / span 2; }
+  .result-panel { grid-column: 1; }
+}
 .section-heading, .range-heading { display: flex; justify-content: space-between; align-items: center; }
 .step { color: #55a084; margin-bottom: 8px; }
 h2 { font-size: 17px; font-weight: 700; margin: 0; }
