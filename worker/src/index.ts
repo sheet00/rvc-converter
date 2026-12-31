@@ -1,3 +1,4 @@
+// Worker entrypoint serving static assets and /api/convert proxy.
 interface WorkerEnv extends Env {
   MODAL_ENDPOINT_URL: string;
   MODAL_API_KEY: string;
