@@ -2,12 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { convertAudio } from "./api.js";
 import { trimAudio } from "./trimAudio.js";
 
-const initialSettings = { model: "hanazawa_v4", f0up_key: "0", f0method: "rmvpe", index_rate: "0.8", protect: "0" };
+const initialSettings = { model: "hanazawa_v4", f0up_key: "0", f0method: "rmvpe", index_rate: "0.8", protect: "0.5" };
+
+function resultFilename() {
+  const date = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.mp4`;
+}
 
 export default function App() {
   const [file, setFile] = useState(null);
   const [settings, setSettings] = useState(initialSettings);
   const [result, setResult] = useState("");
+  const [filename, setFilename] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recording, setRecording] = useState(false);
@@ -85,7 +92,7 @@ export default function App() {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) { setError("ファイルは 10 MB 以下にしてください。"); return; }
     setBusy(true); setError(""); setResult("");
-    try { setResult(URL.createObjectURL(await convertAudio(file, settings))); }
+    try { const audio = await convertAudio(file, settings); setFilename(resultFilename()); setResult(URL.createObjectURL(audio)); }
     catch (err) { setError(err.message || "通信に失敗しました。"); }
     finally { setBusy(false); }
   }
@@ -96,7 +103,7 @@ export default function App() {
       <main className="container page-width">
         <form onSubmit={submit} className="row g-4 align-items-start converter-form">
           <div className="col-lg-7"><section className="panel upload-panel"><div className="section-heading"><div><div className="step">STEP 01</div><h2>音声を録音</h2></div></div><div className="record-area"><button type="button" className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? () => recorderRef.current?.stop() : startRecording} disabled={busy || starting || processing}>{recording ? "■　録音を停止" : starting ? "マイクを準備中…" : processing ? "音声を処理中…" : "●　録音を開始"}</button><p aria-live="polite">{recording ? "録音中（最大30秒）" : "録音後、先頭の無音を検出できた場合に取り除きます（最大30秒）"}</p>{trimNotice && <p role="status">{trimNotice}</p>}{trimmed && <div className="mt-3"><button type="button" className="btn btn-sm download-btn" onClick={() => { const next = file === original ? trimmed : original; setFile(next); setPreview(URL.createObjectURL(next)); }}>{file === original ? "トリム後を使う" : "元の録音を使う"}</button></div>}{preview && <audio className="w-100" controls src={preview} />}</div></section>
-          <section className="panel result-panel"><div className="section-heading"><div><h2>変換結果</h2></div><span className="heading-icon">♪</span></div>{result ? <><audio className="w-100 mt-3" controls src={result} /><a className="btn download-btn mt-3" href={result} download="converted.wav">↓　音声をダウンロード</a></> : <div className="empty-result"><span>♫</span><p>変換した音声がここに表示されます</p></div>}</section></div>
+          <section className="panel result-panel"><div className="section-heading"><div><h2>変換結果</h2></div><span className="heading-icon">♪</span></div>{result ? <><audio className="w-100 mt-3" controls autoPlay src={result} /><a className="btn download-btn mt-3" href={result} download={filename}>↓　音声をダウンロード</a></> : <div className="empty-result"><span>♫</span><p>変換した音声がここに表示されます</p></div>}</section></div>
           <div className="col-lg-5"><section className="panel settings-panel"><div className="section-heading"><div><div className="step">STEP 02</div><h2>変換の設定</h2></div><span className="heading-icon">⚙</span></div><label className="field-label" htmlFor="model">モデル名</label><select id="model" className="form-select custom-input" name="model" value={settings.model} onChange={change}><option value="hanazawa_v4">hanazawa_v4</option></select><div className="range-heading"><label className="field-label" htmlFor="pitch">ピッチ調整</label><span className="value-pill">{Number(settings.f0up_key) > 0 ? "+" : ""}{settings.f0up_key}</span></div><input id="pitch" className="form-range" type="range" name="f0up_key" min="-24" max="24" value={settings.f0up_key} onChange={change} /><div className="range-labels"><span>低く</span><span>標準</span><span>高く</span></div><p className="field-help">男性から女性の声への変換は +12 が目安です。</p><div className="advanced"><div className="range-heading mt-3"><label htmlFor="index" className="field-label">インデックス比率 <span className="info" tabIndex="0" aria-label="モデルの特徴をどの程度反映するかを調整します。値を上げるとモデルの声に近づきます。">ⓘ<span className="tooltip-text" role="tooltip">モデルの特徴をどの程度反映するかを調整します。値を上げるとモデルの声に近づきます。</span></span></label><span className="value-pill">{settings.index_rate}</span></div><input id="index" className="form-range" type="range" name="index_rate" min="0" max="1" step="0.01" value={settings.index_rate} onChange={change} /><div className="range-heading mt-3"><label htmlFor="protect" className="field-label">子音の保護 <span className="info" tabIndex="0" aria-label="サ行や息づかいなどを元の録音に近づけます。値を小さくすると、これらの音をより元の声に近づけます。">ⓘ<span className="tooltip-text" role="tooltip">サ行や息づかいなどを元の録音に近づけます。値を小さくすると、これらの音をより元の声に近づけます。</span></span></label><span className="value-pill">{settings.protect}</span></div><input id="protect" className="form-range" type="range" name="protect" min="0" max="0.5" step="0.01" value={settings.protect} onChange={change} /></div>{error && <div className="alert alert-danger mt-3 mb-0" role="alert">{error}</div>}<button className="btn convert-btn w-100" type="submit" disabled={!file || busy || recording || starting || processing}>{busy ? "変換中..." : "✦　音声を変換する　→"}</button></section></div>
         </form>
       </main>

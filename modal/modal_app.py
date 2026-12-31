@@ -131,7 +131,7 @@ class RVCConverter:
             f0method: str = Form("rmvpe"),
             index_rate: float = Form(0.75),
             volume_envelope: float = Form(1.0),
-            protect: float = Form(0),
+            protect: float = Form(0.5),
             authorization: str | None = Header(default=None),
         ):
             started = time.perf_counter()
@@ -228,7 +228,20 @@ class RVCConverter:
                 )
 
                 stage = time.perf_counter()
-                result_bytes = out_path.read_bytes()
+                mp4_path = Path(tmpdir) / "output.mp4"
+                subprocess.run(
+                    [
+                        "ffmpeg", "-nostdin", "-v", "error",
+                        "-f", "lavfi", "-i", "color=c=black:s=640x360:r=30",
+                        "-i", str(out_path),
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "192k",
+                        "-shortest", "-movflags", "+faststart", str(mp4_path),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                result_bytes = mp4_path.read_bytes()
                 _log(
                     "output_read_complete",
                     request_id=request_id,
@@ -243,8 +256,8 @@ class RVCConverter:
             )
             return Response(
                 content=result_bytes,
-                media_type="audio/wav",
-                headers={"Content-Disposition": 'attachment; filename="converted.wav"'},
+                media_type="video/mp4",
+                headers={"Content-Disposition": 'attachment; filename="converted.mp4"'},
             )
 
         return api
