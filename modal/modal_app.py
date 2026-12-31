@@ -10,6 +10,7 @@ from pathlib import Path
 import modal
 
 from logging_utils import conversion_events, log as _log
+from qwen_voice import clone_speech
 from rvc import MODELS_DIR, find_model_files, infer_and_mux
 from tts import get_speakers, synthesize
 
@@ -38,6 +39,7 @@ api_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install("fastapi[standard]", "python-multipart")
     .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
+    .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
     .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
     .add_local_file(_HERE / "tts.py", "/root/tts.py")
 )
@@ -62,6 +64,7 @@ rvc_image = (
         "python -c 'import librosa.core.audio; import librosa.util.utils'",
     )
     .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
+    .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
     .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
     .add_local_file(_HERE / "tts.py", "/root/tts.py")
 )
@@ -72,13 +75,54 @@ tts_image = (
         add_python="3.11",
     )
     .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
+    .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
     .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
     .add_local_file(_HERE / "tts.py", "/root/tts.py")
 )
 
 volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=False)
 aivis_volume = modal.Volume.from_name("aivis-models", create_if_missing=True)
+hf_volume = modal.Volume.from_name("hf-cache", create_if_missing=True)
 app = modal.App(APP_NAME)
+
+qwen_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "libsndfile1", "git", "sox")
+    .pip_install("torch", "torchaudio", "soundfile", "qwen-tts")
+    .env({"HF_HOME": "/root/.cache/huggingface", "TRITON_DEFAULT_FP_FUSION": "1"})
+    .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
+    .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
+    .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
+    .add_local_file(_HERE / "tts.py", "/root/tts.py")
+)
+
+
+@app.function(
+    image=qwen_image,
+    gpu=GPU_TYPES,
+    scaledown_window=60,
+    max_containers=1,
+    timeout=300,
+    volumes={"/root/.cache/huggingface": hf_volume},
+)
+def qwen_tts_clone(
+    text: str,
+    ref_audio_bytes: bytes,
+    ref_suffix: str = ".wav",
+    ref_text: str = "",
+    language: str = "Japanese",
+) -> bytes:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ref_path = Path(tmpdir) / f"ref{ref_suffix}"
+        ref_path.write_bytes(ref_audio_bytes)
+        wav_bytes = clone_speech(
+            text=text,
+            ref_audio_path=ref_path,
+            ref_text=ref_text,
+            language=language,
+        )
+    hf_volume.commit()
+    return wav_bytes
 
 
 @app.function(
@@ -294,6 +338,41 @@ def web():
     async def speakers(authorization: str | None = Header(default=None)):
         _authorize(authorization)
         return await tts_speakers.remote.aio()
+
+    @api.post("/qwen-tts")
+    async def qwen_tts(
+        text: str = Form(...),
+        ref_audio: UploadFile = File(...),
+        ref_text: str = Form(""),
+        language: str = Form("Japanese"),
+        authorization: str | None = Header(default=None),
+    ):
+        _authorize(authorization)
+        text = text.strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="Text is required")
+        if len(text) > 500:
+            raise HTTPException(status_code=400, detail="Text too long (max 500 chars)")
+
+        suffix = Path(ref_audio.filename or "ref.wav").suffix.lower()
+        if suffix not in ALLOWED_SUFFIXES:
+            suffix = ".wav"
+        ref_bytes = await ref_audio.read()
+        if not ref_bytes:
+            raise HTTPException(status_code=400, detail="ref_audio is required")
+
+        wav_bytes = await qwen_tts_clone.remote.aio(
+            text=text,
+            ref_audio_bytes=ref_bytes,
+            ref_suffix=suffix,
+            ref_text=ref_text,
+            language=language,
+        )
+        return Response(
+            content=wav_bytes,
+            media_type="audio/wav",
+            headers={"Content-Disposition": 'attachment; filename="qwen_tts.wav"'},
+        )
 
     @api.post("/tts")
     async def tts(
