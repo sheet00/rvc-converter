@@ -10,7 +10,7 @@ function corsHeaders(origin: string): HeadersInit {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Accept",
     "Access-Control-Max-Age": "86400",
   };
 }
@@ -167,12 +167,20 @@ export default {
     forwardForm.append("volume_envelope", String(volumeEnvelope));
     forwardForm.append("protect", String(protect));
 
+    const accept = request.headers.get("Accept") || "";
+    const wantsStream = accept.toLowerCase().includes("text/event-stream");
+
     try {
+      const upstreamHeaders: Record<string, string> = {
+        Authorization: `Bearer ${env.MODAL_API_KEY}`,
+      };
+      if (wantsStream) {
+        upstreamHeaders["Accept"] = "text/event-stream";
+      }
+
       const upstream = await fetch(env.MODAL_ENDPOINT_URL, {
         method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.MODAL_API_KEY}`,
-        },
+        headers: upstreamHeaders,
         body: forwardForm,
       });
 
@@ -185,14 +193,22 @@ export default {
         );
       }
 
+      const contentType = upstream.headers.get("Content-Type") || "video/mp4";
+      const isStream = contentType.toLowerCase().includes("text/event-stream");
+      const responseHeaders: Record<string, string> = {
+        "Content-Type": contentType,
+        "Cache-Control": "no-store",
+        ...(corsHeaders(origin) as Record<string, string>),
+      };
+      if (isStream) {
+        responseHeaders["X-Accel-Buffering"] = "no";
+      } else {
+        responseHeaders["Content-Disposition"] = 'attachment; filename="converted.mp4"';
+      }
+
       return new Response(upstream.body, {
         status: 200,
-        headers: {
-          "Content-Type": upstream.headers.get("Content-Type") || "video/mp4",
-          "Content-Disposition": 'attachment; filename="converted.mp4"',
-          "Cache-Control": "no-store",
-          ...corsHeaders(origin),
-        },
+        headers: responseHeaders,
       });
     } catch (err) {
       console.error("Modal relay error", err);
