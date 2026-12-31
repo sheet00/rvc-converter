@@ -93,9 +93,7 @@ export default {
     }
 
     if (
-      (url.pathname !== "/api/convert" &&
-        url.pathname !== "/api/tts" &&
-        url.pathname !== "/api/qwen-tts") ||
+      (url.pathname !== "/api/convert" && url.pathname !== "/api/qwen-tts") ||
       request.method !== "POST"
     ) {
       if (!url.pathname.startsWith("/api/") && env.ASSETS) {
@@ -131,54 +129,6 @@ export default {
 
     if (!env.MODAL_ENDPOINT_URL || !env.MODAL_API_KEY) {
       return jsonError("Server misconfigured", 500, origin);
-    }
-
-    if (url.pathname === "/api/tts") {
-      let form: FormData;
-      try {
-        form = await request.formData();
-      } catch {
-        return jsonError("Invalid multipart/form-data request", 400, origin);
-      }
-      const textRaw = form.get("text");
-      const text = typeof textRaw === "string" ? textRaw.trim() : "";
-      if (!text) return jsonError("テキストを入力してください。", 400, origin);
-      if (text.length > 500) return jsonError("テキストは500文字以内にしてください。", 400, origin);
-      const speaker = Math.round(clampNumber(form.get("speaker"), 1878365376, 0, 2147483647));
-
-      const forwardForm = new FormData();
-      forwardForm.append("text", text);
-      forwardForm.append("speaker", String(speaker));
-
-      const ttsUrl = new URL("/tts", env.MODAL_ENDPOINT_URL).toString();
-      console.log(`[api/tts] -> ${ttsUrl} (origin=${requestOrigin})`);
-      try {
-        const upstream = await fetch(ttsUrl, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${env.MODAL_API_KEY}` },
-          body: forwardForm,
-        });
-        console.log(`[api/tts] <- ${upstream.status} (${Date.now() - requestStarted}ms)`);
-        if (!upstream.ok) {
-          const detail = (await upstream.text()).slice(0, 300);
-          return jsonError(
-            `TTS generation failed (${upstream.status}): ${detail}`,
-            upstream.status >= 500 ? 502 : upstream.status,
-            origin,
-          );
-        }
-        return new Response(upstream.body, {
-          status: 200,
-          headers: {
-            "Content-Type": upstream.headers.get("Content-Type") || "audio/wav",
-            "Cache-Control": "no-store",
-            ...corsHeaders(origin),
-          },
-        });
-      } catch (err) {
-        console.error("Modal TTS relay error", err);
-        return jsonError("Failed to reach TTS backend", 502, origin);
-      }
     }
 
     if (url.pathname === "/api/qwen-tts") {

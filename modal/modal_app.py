@@ -1,4 +1,4 @@
-# 共通入口: FastAPI ゲートウェイ（/convert は GPU の RVC、/tts は CPU の VOICEVOX へ振り分け）
+# 共通入口: FastAPI ゲートウェイ（/convert は GPU の RVC、/qwen-tts は GPU の Qwen3-TTS へ振り分け）
 import os
 import subprocess
 import sys
@@ -12,7 +12,6 @@ import modal
 from logging_utils import conversion_events, log as _log
 from qwen_voice import clone_speech
 from rvc import MODELS_DIR, find_model_files, infer_and_mux
-from tts import get_speakers, synthesize
 
 APP_NAME = "rvc-converter"
 VOLUME_NAME = "rvc-models"
@@ -41,7 +40,6 @@ api_image = (
     .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
     .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
     .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
-    .add_local_file(_HERE / "tts.py", "/root/tts.py")
 )
 
 rvc_image = (
@@ -66,22 +64,9 @@ rvc_image = (
     .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
     .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
     .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
-    .add_local_file(_HERE / "tts.py", "/root/tts.py")
-)
-
-tts_image = (
-    modal.Image.from_registry(
-        "ghcr.io/aivis-project/aivisspeech-engine:nvidia-latest",
-        add_python="3.11",
-    )
-    .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
-    .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
-    .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
-    .add_local_file(_HERE / "tts.py", "/root/tts.py")
 )
 
 volume = modal.Volume.from_name(VOLUME_NAME, create_if_missing=False)
-aivis_volume = modal.Volume.from_name("aivis-models", create_if_missing=True)
 hf_volume = modal.Volume.from_name("hf-cache", create_if_missing=True)
 app = modal.App(APP_NAME)
 
@@ -93,7 +78,6 @@ qwen_image = (
     .add_local_file(_HERE / "logging_utils.py", "/root/logging_utils.py")
     .add_local_file(_HERE / "qwen_voice.py", "/root/qwen_voice.py")
     .add_local_file(_HERE / "rvc.py", "/root/rvc.py")
-    .add_local_file(_HERE / "tts.py", "/root/tts.py")
 )
 
 
@@ -157,32 +141,6 @@ def qwen_tts_clone(
             language=language,
         )
     hf_volume.commit()
-    return wav_bytes
-
-
-@app.function(
-    image=tts_image,
-    gpu=GPU_TYPES,
-    scaledown_window=60,
-    max_containers=1,
-    timeout=180,
-    volumes={"/root/.local/share/AivisSpeech-Engine-Dev": aivis_volume},
-)
-def tts_speakers() -> list[dict]:
-    return get_speakers()
-
-
-@app.function(
-    image=tts_image,
-    gpu=GPU_TYPES,
-    scaledown_window=60,
-    max_containers=1,
-    timeout=180,
-    volumes={"/root/.local/share/AivisSpeech-Engine-Dev": aivis_volume},
-)
-def tts_synthesize(text: str, speaker: int = 0) -> bytes:
-    wav_bytes = synthesize(text, speaker)
-    aivis_volume.commit()
     return wav_bytes
 
 
@@ -369,11 +327,6 @@ def web():
             headers={"Content-Disposition": 'attachment; filename="converted.mp4"'},
         )
 
-    @api.get("/speakers")
-    async def speakers(authorization: str | None = Header(default=None)):
-        _authorize(authorization)
-        return await tts_speakers.remote.aio()
-
     @api.post("/qwen-tts")
     async def qwen_tts(
         text: str = Form(...),
@@ -421,26 +374,6 @@ def web():
             content=wav_bytes,
             media_type="audio/wav",
             headers={"Content-Disposition": 'attachment; filename="qwen_tts.wav"'},
-        )
-
-    @api.post("/tts")
-    async def tts(
-        text: str = Form(...),
-        speaker: int = Form(0),
-        authorization: str | None = Header(default=None),
-    ):
-        _authorize(authorization)
-        text = text.strip()
-        if not text:
-            raise HTTPException(status_code=400, detail="Text is required")
-        if len(text) > 500:
-            raise HTTPException(status_code=400, detail="Text too long (max 500 chars)")
-
-        wav_bytes = await tts_synthesize.remote.aio(text, speaker)
-        return Response(
-            content=wav_bytes,
-            media_type="audio/wav",
-            headers={"Content-Disposition": 'attachment; filename="tts.wav"'},
         )
 
     return api
