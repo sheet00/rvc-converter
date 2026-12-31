@@ -16,6 +16,10 @@ body { font-family: inherit; color: inherit; background: #f7f8f6; }
 .tts-area { margin-top: 25px; padding: 20px; background: #f8fbf9; border: 1px solid #e5eee8; border-radius: 13px; }
 .tts-speaker { flex: 1; }
 .tts-btn { white-space: nowrap; }
+.preset-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-buttons button { border: 1px solid #d5e2da; border-radius: 9px; padding: 7px 12px; font-size: 12px; font-weight: 700; color: #4e695a; background: #fff; }
+.preset-buttons button.is-active { border-color: #28775b; color: #fff; background: #28775b; }
+.preset-buttons button:disabled { opacity: .5; }
 .threshold-control { max-width: 300px; margin: 24px auto 0; text-align: left; }
 .threshold-control label { display: block; color: #64776c; font-size: 12px; font-weight: 700; margin-bottom: 8px; }
 .info { position: relative; display: inline-block; color: #719384; cursor: help; margin-left: 4px; }
